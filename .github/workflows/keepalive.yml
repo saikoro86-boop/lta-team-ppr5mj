@@ -1,0 +1,33 @@
+name: Supabase を止めないための定期アクセス
+
+# 無料プランの Supabase は、1週間ほど使われないと自動で止まる。
+# 週2回、個人コードの確認(code-login)に、わざと間違ったコードを送って、データベースに触れさせる。
+# 送るのは、公開されている入口への、ふつうのアクセスだけ(鍵も、ログインも、使わない)。
+# 止まっていたり、入口が応答しなかったりすると、この実行が失敗する → GitHub から失敗のメールが届く(停止の知らせにもなる)。
+#
+# 注意: 公開リポジトリでは、60日間、リポジトリに動きがないと、GitHub が定期実行を自動で止める。
+#       その知らせのメールが届いたら、Actions のページから「Enable workflow」を押して、再開する。
+
+on:
+  schedule:
+    - cron: "23 1 * * 1,4"   # 月・木の 10:23(日本時間)
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: データベースに触れるアクセスを送る
+        run: |
+          code=$(curl -sS -m 30 -o /dev/null -w "%{http_code}" -X POST \
+            "https://papupnebwllcneknuqdh.supabase.co/functions/v1/code-login" \
+            -H "Content-Type: application/json" -d '{"code":"KEEPALIV"}')
+          echo "応答: HTTP $code (401 = 正しく断られた = データベースまで届いている)"
+          # 401(違うコード)か 429(試しすぎ)なら、入口は生きている。それ以外は失敗にして、知らせる
+          if [ "$code" != "401" ] && [ "$code" != "429" ]; then
+            echo "::error::想定外の応答です(HTTP $code)。Supabase が止まっている可能性があります"
+            exit 1
+          fi
